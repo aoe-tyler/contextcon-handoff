@@ -17,23 +17,59 @@ import json
 import os
 import subprocess
 import urllib.request
+from collections.abc import Iterator
+from dataclasses import replace
 
+from .claims import (
+    Claim,
+    DuplicateClaimError,
+    matching_claim,
+    validate_correction_fields,
+    validate_correction_target,
+)
 from .schema import HandoffPacket
 
 
-def _result_text(res: dict) -> str:
-    try:
-        return res["result"]["content"][0]["text"]
-    except Exception:
-        return json.dumps(res)
+class MekoCallError(RuntimeError):
+    """Meko reported an error or returned an unexpected reply."""
 
 
-def _result_json(res: dict):
-    text = _result_text(res)
-    try:
-        return json.loads(text)
-    except Exception:
-        return text
+def _result_json(name: str, res: dict):
+    if not isinstance(res, dict) or res.get("error") is not None:
+        raise MekoCallError(f"{name}: invalid or failed JSON-RPC reply")
+    result = res.get("result")
+    if not isinstance(result, dict) or result.get("isError"):
+        raise MekoCallError(f"{name}: invalid or failed MCP tool reply")
+
+    payload = None
+    content = result.get("content", [])
+    if not isinstance(content, list):
+        raise MekoCallError(f"{name}: invalid MCP content")
+    for block in content:
+        if isinstance(block, dict) and isinstance(block.get("text"), str):
+            payload = block["text"]
+            break
+    if payload is None:
+        structured = result.get("structuredContent")
+        if not isinstance(structured, dict) or "result" not in structured:
+            raise MekoCallError(f"{name}: missing MCP tool result")
+        payload = structured["result"]
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            pass
+
+    if payload == {} and res.get("jsonrpc") == "2.0":
+        raise MekoCallError(f"{name}: empty tool result")
+
+    # Datapack creation can fall back to looking up an existing name.
+    if isinstance(payload, dict) and payload.get("error"):
+        if name != "datapack_create" or payload["error"] != "CONFLICT":
+            raise MekoCallError(f"{name}: Meko returned a tool error")
+    elif isinstance(payload, str) and payload.lstrip().lower().startswith("error:"):
+        raise MekoCallError(f"{name}: Meko returned a tool error")
+    return payload
 
 
 class MekoTransport:
@@ -92,14 +128,17 @@ class AgentSession:
         args.setdefault("agent_id", self.agent_id)
         if self.datapack_id:
             args.setdefault("datapack_id", self.datapack_id)
-        return _result_json(self.transport(name, args, client=self.agent_id))
+        return _result_json(name, self.transport(name, args, client=self.agent_id))
 
     def ensure_conversation(self) -> str:
         if not self.conversation_id:
             conv = self._call("conversation_create", {
                 "session_id": self.session_id,
                 "title": f"Handoff session {self.agent_id}"})
-            self.conversation_id = conv.get("conversation_id") or conv.get("id")
+            if isinstance(conv, dict):
+                self.conversation_id = conv.get("conversation_id") or conv.get("id")
+            if not self.conversation_id:
+                raise MekoCallError("conversation_create: missing conversation ID")
         return self.conversation_id
 
     @classmethod
@@ -124,16 +163,29 @@ class AgentSession:
     # -- handoff write/read ----------------------------------------------
     def write_handoff(self, packet: HandoffPacket,
                       evidence_files: dict | None = None) -> str:
-        """Store packet as memory + decision trace; returns memory_id."""
-        packet.validate()
+        """Check the datapack for conflicts, then store the packet and trace."""
+        if not self.datapack_id:
+            raise ValueError("A handoff write requires a bound datapack")
+        text = packet.to_memory_text()
+        claims = self._find_claims(packet.task_id)
+        if packet.supersedes is not None or packet.correction_reason is not None:
+            target = validate_correction_fields(packet.supersedes, packet.correction_reason)
+            validate_correction_target(target, claims)
+        else:
+            existing = next(claims, None)
+            if existing is not None:
+                self._reject_duplicate(packet, existing)
+
         for filename, body in (evidence_files or {}).items():
             if isinstance(body, str):
                 body = body.encode()
             self._call("artifact_put", {
                 "filename": filename, "content_type": "text/markdown",
                 "content_base64": base64.b64encode(body).decode()})
-        mem = self._call("memory_add", {"text": packet.to_memory_text()})
+        mem = self._call("memory_add", {"text": text})
         memory_id = _memory_id(mem)
+        if not memory_id:
+            raise MekoCallError("memory_add: missing handoff memory ID")
         reasoning = "; ".join(f"{d.decision} BECAUSE {d.reason}"
                               for d in packet.decisions) or packet.title
         self._call("conversation_add_message", {
@@ -145,6 +197,33 @@ class AgentSession:
             "metadata": {"task_id": packet.task_id, "memory_id": memory_id,
                          "claimed_by": packet.claimed_by}})
         return memory_id
+
+    def _find_claims(self, task_id: str) -> Iterator[Claim]:
+        sources = (
+            ("memory_search", {"query": f"HANDOFF task={task_id}", "limit": 50}, "results"),
+            ("memory_get_all", {"promoted": True}, "promoted_memories"),
+        )
+        for tool, args, key in sources:
+            for row in _memory_rows(self._call(tool, args), key, tool):
+                claim = matching_claim(row, task_id, self.datapack_id)
+                if claim is not None:
+                    yield claim
+
+    def _reject_duplicate(self, packet: HandoffPacket, claim: Claim) -> None:
+        try:
+            audit = self._call("conversation_add_message", {
+                "input": "Handoff dispatch attempted",
+                "output": "Duplicate task claim rejected",
+                "metadata": {"event": "handoff.duplicate_dispatch_rejected",
+                             "task_id": packet.task_id,
+                             "attempted_claimed_by": packet.claimed_by,
+                             "existing_claimed_by": claim.claimed_by,
+                             "existing_memory_id": claim.memory_id}})
+            if audit != {} and (not isinstance(audit, dict) or audit.get("status") != "accepted"):
+                raise MekoCallError("conversation_add_message: missing audit acknowledgement")
+        except Exception:
+            raise DuplicateClaimError(packet.task_id, audit_recorded=False) from None
+        raise DuplicateClaimError(packet.task_id, audit_recorded=True)
 
     def read_handoff(self, query: str) -> tuple[HandoffPacket | None, dict]:
         """Cold-start read: context_search, parse the first handoff packet."""
@@ -194,9 +273,22 @@ class AgentSession:
     def correct_handoff(self, old_memory_id: str, packet: HandoffPacket,
                         reason: str) -> str:
         """Write a corrected packet linked via supersedes; old one stays."""
+        validate_correction_fields(old_memory_id, reason)
+        corrected = replace(packet, supersedes=old_memory_id, correction_reason=reason)
+        memory_id = self.write_handoff(corrected)
         packet.supersedes = old_memory_id
         packet.correction_reason = reason
-        return self.write_handoff(packet)
+        return memory_id
+
+
+def _memory_rows(payload, key: str, tool: str) -> list[dict]:
+    # The original in-memory FakeTransport returns {} for unconfigured tools.
+    if payload == {}:
+        return []
+    rows = payload.get(key) if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise MekoCallError(f"{tool}: invalid memory list")
+    return rows
 
 
 def _iter_hits(node):
@@ -213,6 +305,11 @@ def _iter_hits(node):
 
 def _memory_id(mem):
     if isinstance(mem, dict):
-        return (mem.get("memory_id") or mem.get("id")
-                or (mem.get("results") or [{}])[0].get("id"))
+        memory_id = mem.get("memory_id") or mem.get("id")
+        if not memory_id:
+            rows = mem.get("results")
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                memory_id = rows[0].get("id")
+        if isinstance(memory_id, str) and memory_id.strip():
+            return memory_id
     return None

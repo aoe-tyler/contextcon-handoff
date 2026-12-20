@@ -119,7 +119,10 @@ class TestPromoteApprovalQueue(unittest.TestCase):
 
 class TestCorrectionSupersedes(unittest.TestCase):
     def test_correction_writes_new_packet_linked_to_old_and_keeps_history(self):
-        t = FakeTransport({"memory_add": {"memory_id": "m2"}})
+        t = FakeTransport({"memory_add": {"memory_id": "m2"},
+                           "memory_search": {"results": [
+                               {"id": "m1", "memory": sample_packet().to_memory_text()}
+                           ]}})
         s = make_session(t)
         fixed = sample_packet(done=["Corrected: guard exists, scope is wrong"])
         new_id = s.correct_handoff("m1", fixed, reason="first read missed wrapper")
