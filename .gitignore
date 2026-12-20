@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+.bench_deps/
+.tmp_bench_audit/
+.clients.*/
+.interop-sandbox/

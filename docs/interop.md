@@ -71,8 +71,8 @@ requires the current head to appear in the search results. The bridge does not i
 3. Only if both clients can be safely configured without using real credentials or paid inference, run `meko agent connect claude` and `meko agent connect codex` against isolated client configurations, verify they use the same datapack, then run A and a truly fresh B session. `agent connect` normally changes client configuration; do not run it until its actual target paths and isolation are verified. Capture only redacted evidence, not configuration or tokens. Otherwise explicitly report the blocker.
 4. Run `python3 -B -m handoff.demo` in the supported isolated environment and `python3 -B -m unittest discover -s tests -v`. Stop the instance using its own isolated environment and `meko stop`; verify the process exited. Remove disposable packet, result, HOME and MEKO_HOME only after verifying their paths contain no non-test data.
 
-On the original Windows host the test command used was:
+On a Windows host without `python3` on `PATH`, run the test suite with your local Python 3.10+ interpreter:
 
 ```sh
-"C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe" -B -m unittest discover -s tests -v
+<path-to-python3> -B -m unittest discover -s tests -v
 ```

@@ -79,7 +79,7 @@ At 03:59, show **67.5% fewer input tokens vs. full history**. The cold start had
 ## Final frames and release checks
 
 - **04:12–04:18** · `python3 -m handoff.benchmark --mode replay`
-- **04:18–04:30** · **Handoff** plus **[VERIFIED PUBLIC REPOSITORY URL]**. This is an editing placeholder. Replace it with a working, signed-out-tested link before export. Do not publish the placeholder, private paths or a workflow repository link.
+- **04:18–04:30** · **Handoff** plus **https://github.com/aoe-tyler/contextcon-handoff**. Confirm the public link loads signed-out before export. Do not display private paths or internal workflow links.
 - Burn in [handoff.en.srt](handoff.en.srt). Use high-contrast type on an opaque band, two lines maximum, no more than 42 characters per line. Keep terminal output and the comparison above the band. Preview muted at phone size. Export a sidecar if the portal accepts it.
 - Confirm runtime below five minutes. No speech or music is needed. Check every frame for tokens, account names, private paths and shell history. Show only synthetic data. Do not display the fixture’s mock API usage fields as measured tokens.
 - Production responsibility stays with the assistant for capture, editing, captions and export. The entrant reviews the cut, approves it, uploads the video and submits the public repository link. This script and sidecar are preproduction assets.
