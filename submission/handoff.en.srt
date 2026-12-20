@@ -1,0 +1,187 @@
+1
+00:00:00,000 --> 00:00:05,000
+Alice can download Bob’s report.
+
+2
+00:00:05,000 --> 00:00:11,000
+Block every export?
+Alice would lose her own reports.
+
+3
+00:00:11,000 --> 00:00:17,000
+Now switch coding agents.
+Which decision must survive?
+
+4
+00:00:17,000 --> 00:00:23,000
+Handoff saves the next step
+and the reason behind it.
+
+5
+00:00:23,000 --> 00:00:29,000
+The task already has an owner.
+
+6
+00:00:29,000 --> 00:00:36,000
+Keep self-export working.
+Leave the admin path alone.
+
+7
+00:00:36,000 --> 00:00:43,000
+Check who owns the report.
+Then add a regression test.
+
+8
+00:00:43,000 --> 00:00:50,000
+Meko stores the packet.
+The decision travels with it.
+
+9
+00:00:50,000 --> 00:00:56,000
+Can a decision cross tools?
+Let’s test the connection.
+
+10
+00:00:56,000 --> 00:01:03,000
+A separate test uses random text.
+The export needs capital letters.
+
+11
+00:01:03,000 --> 00:01:09,000
+Both clients connect to local Meko.
+
+12
+00:01:09,000 --> 00:01:16,000
+Claude Code writes the packet
+and exits.
+
+13
+00:01:16,000 --> 00:01:23,000
+A fresh Codex process starts with
+just the datapack ID and task ID.
+
+14
+00:01:23,000 --> 00:01:29,000
+Codex retrieves the instruction
+and the reason for it.
+
+15
+00:01:29,000 --> 00:01:36,000
+The script follows the instruction.
+The output matches byte for byte.
+
+16
+00:01:36,000 --> 00:01:42,000
+The clients are real.
+Scripts chose the tools.
+
+17
+00:01:42,000 --> 00:01:49,000
+Back to the report.
+What if another agent claims it?
+
+18
+00:01:49,000 --> 00:01:56,000
+The second claim was rejected.
+Meko acknowledged the audit entry.
+
+19
+00:01:56,000 --> 00:02:02,000
+The check runs before the write.
+Concurrent claims must be serialized.
+
+20
+00:02:02,000 --> 00:02:09,000
+Only 20 entries fit on each list.
+An incomplete list stops the write.
+
+21
+00:02:09,000 --> 00:02:15,000
+What should the team learn?
+
+22
+00:02:15,000 --> 00:02:22,000
+An agent requests promotion.
+The lesson is pending.
+
+23
+00:02:22,000 --> 00:02:29,000
+The workflow requires human approval.
+This demo simulates the reviewer.
+
+24
+00:02:29,000 --> 00:02:36,000
+The same knowledge search now
+finds the promoted lesson.
+
+25
+00:02:36,000 --> 00:02:42,000
+Approval is a team rule.
+The wrapper trusts the reviewer ID.
+
+26
+00:02:42,000 --> 00:02:49,000
+The first inspection missed a check.
+
+27
+00:02:49,000 --> 00:02:56,000
+It checks the organization.
+It should also check the owner.
+
+28
+00:02:56,000 --> 00:03:03,000
+Tighten the existing check.
+A second check would log twice.
+
+29
+00:03:03,000 --> 00:03:10,000
+The old text still matches.
+The new packet points back to it.
+
+30
+00:03:10,000 --> 00:03:17,000
+How much context did Agent B need?
+
+31
+00:03:17,000 --> 00:03:24,000
+We counted Agent B’s prompt tokens
+across every turn.
+
+32
+00:03:24,000 --> 00:03:31,000
+The replay counts repeated questions
+and duplicate dispatch attempts.
+
+33
+00:03:31,000 --> 00:03:38,000
+Full history used 1,708 input tokens.
+All six checks passed.
+
+34
+00:03:38,000 --> 00:03:45,000
+Cold start used 218 tokens.
+Three repeats. One duplicate attempt.
+
+35
+00:03:45,000 --> 00:03:52,000
+It missed one combined check
+for the decision reason and claim.
+
+36
+00:03:52,000 --> 00:03:59,000
+Handoff used 555 tokens and passed 6/6.
+No repeats or duplicate attempts.
+
+37
+00:03:59,000 --> 00:04:06,000
+That’s 67.5% fewer input tokens
+than full history in this replay.
+
+38
+00:04:06,000 --> 00:04:12,000
+We tested local Meko.
+Meko Cloud remains unverified.
+
+39
+00:04:12,000 --> 00:04:18,000
+Try the replay from the repository.
