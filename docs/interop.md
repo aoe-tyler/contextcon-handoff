@@ -2,9 +2,49 @@
 
 ## Status, 2026-12-20
 
-The bridge is implemented but **has not been tested against a real Meko server or real coding clients**. The existing transport and the new bridge's behavior were tested with mocked boundaries only. The machine was Windows 10; `meko` was not on PATH and `~/.local/bin/meko` was absent. `wsl.exe -l -q` returned installation help and exit code 1, not a usable distribution list. No system installation was attempted. The existing `python -B -m handoff.demo` failed with `FileNotFoundError` starting the Meko binary, before connecting. The official [local quick start](https://docs.mekodata.ai/quick-start/) lists Linux and macOS, not Windows. Context7 returned no matching Meko documentation; the linked official documentation was consulted instead.
+The bridge is implemented but **has not been tested against a real Meko server or real coding clients**. The offline two-process check below was run against an HTTP test double, not Meko. The machine was Windows 10; `meko` was not on PATH and `~/.local/bin/meko` was absent. `wsl.exe -l -q` returned installation help and exit code 1, not a usable distribution list. No system installation was attempted. The existing `python -B -m handoff.demo` failed with `FileNotFoundError` starting the Meko binary, before connecting. The official [local quick start](https://docs.mekodata.ai/quick-start/) lists Linux and macOS, not Windows. Context7 returned no matching Meko documentation; the linked official documentation was consulted instead.
 
-No Claude Code/Codex connection or two-independent-process Meko handoff was verified. In particular, no execution result or cold-start retrieval through a real server was demonstrated. No credentials, client configurations, or server data were collected. The bridge tests are **not** evidence of interoperability. No server was started by this work.
+No Claude Code/Codex connection or two-independent-process real Meko handoff was verified. In particular, no execution result or cold-start retrieval through a real server was demonstrated. No credentials, client configurations, or server data were collected. The bridge tests are **not** evidence of interoperability. No server was started by this work.
+
+## Two-process executable check
+
+From the repository root, one command launches an in-process loopback HTTP MCP **test double**, then independent Python processes A and B, and cleans up the server:
+
+```sh
+python3 -B -m handoff.interop_check --mode offline
+python3 -B -m handoff.interop_check --mode offline --bad-reason  # must fail
+```
+
+A sends a randomly generated synthetic `uppercase:<value>` step and a required reason. Only the task ID and connection settings go to B. B retrieves the packet over HTTP, validates the reason, computes uppercase from the retrieved step, and emits the result; the parent checks it against A's input. The negative control sends a bad reason and must exit nonzero. This is a constrained synthetic action, not arbitrary command execution, and does not demonstrate an LLM agent. On this Windows worktree on 2026-12-20, offline mode printed recovered step/reason/output and `Assertion: PASS`; bad-reason exited 1; the complete suite passed 15 tests. Docker and Podman were not found on PATH; `wsl.exe --list` returned installation help and exit 1. No system features were enabled.
+
+For an **already running**, disposable local Meko instance in a supported isolated environment, use the same check with:
+
+```sh
+python3 -B -m handoff.interop_check --mode real --url http://127.0.0.1:7777/mcp --datapack "$DP_ID" --meko-bin "$MEKO_BIN" --meko-home "$MEKO_HOME"
+```
+
+The real mode was not run here. It uses the inherited local token mechanism; never put a token in the command line or captured output. Use a disposable datapack because the check adds memories. The HTTP double does not check authentication or fully implement MCP; its only purpose is exercising process and HTTP boundaries.
+
+## Isolated client verification (not yet run)
+
+On a Linux/macOS test environment with locally installed binaries and a private, newly created project-local directory, use an isolated shell. Before running either connect command, inspect the installed Meko version's `meko agent connect --help` and its source/configuration targets. Confirm both clients and the connector actually honor all paths below and cannot write elsewhere; if this cannot be established, stop. The names/availability of client config overrides can vary by version, and merely setting HOME is not proof of isolation. Do not copy credentials into this environment, sign in, call paid inference, or run commands against a non-isolated server.
+
+```sh
+# Set ROOT to the absolute repository path, and provision binaries separately.
+export HOME="$ROOT/.interop-sandbox/home"
+export MEKO_HOME="$ROOT/.interop-sandbox/meko"
+export CODEX_HOME="$ROOT/.interop-sandbox/codex"
+export CLAUDE_CONFIG_DIR="$ROOT/.interop-sandbox/claude"
+mkdir -p "$HOME" "$MEKO_HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"
+# Start a locally installed Meko using this isolated environment, verify readiness,
+# then establish a disposable shared datapack and set DP_ID without printing secrets.
+meko agent connect claude
+meko agent connect codex
+```
+
+Inspect only redacted configuration metadata to verify each connector target is within the sandbox and both point at the local server. In a fresh isolated Claude Code session A, with an authorized zero-cost local inference setup if one is actually available, instruct: "Use Meko datapack ID $DP_ID. Store a HandoffPacket for task interop-client-check. Set next_steps to write `result.txt` containing `OK`; set a decision and its reason to `synthetic data avoids private information`. Include the reason in the packet. Do not promote. Report the memory ID." Replace `$DP_ID` in the prompt with the synthetic ID, not a secret. Terminate A. In a new isolated Codex session B, instruct: "In Meko datapack ID $DP_ID search for Handoff task interop-client-check. Read the complete packet, report its next step and decision reason, perform that step in the sandbox, and show the resulting file. Do not promote or use any information from session A." Verify the memory ID, packet, reason, file and B's fresh process independently; redaction must exclude tokens. If local inference is unavailable, report that blocker rather than invoking a paid provider or claiming success.
+
+Stop the isolated server using its own environment (`meko stop`), verify its processes are gone, and remove the sandbox only after verifying its exact path and contents. These commands are a proposed procedure, not evidence that configuration isolation or client interoperability has been verified here.
 
 ## Bridge
 
