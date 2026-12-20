@@ -24,11 +24,14 @@ python3 -m handoff.interop_check --mode real --datapack "$DATAPACK_ID"
 bash scripts/client_probe/check.sh
 ```
 
-All 39 unit tests passed, the demo printed DEMO OK, and the two independent
+All 45 unit tests passed, the demo printed DEMO OK, and the two independent
 Python processes returned Assertion: PASS on real Meko. A separate live check
 attempted to write task-4e17834b59bc under a second agent in the same datapack.
 DuplicateClaimError was raised with audit_recorded=True. This check covers
 sequential dispatch, not simultaneous writes. See [claims.md](claims.md).
+A live overflow check on datapack d86232ef-691d-4823-8f1c-55f5b49d5891
+confirmed a duplicate rejection with audit, then added 20 unrelated records.
+With 21 active records the next write stopped on incomplete inventory.
 
 ## Real CLI transport check
 
@@ -54,11 +57,13 @@ nor autonomous code generation was tested. Each run creates a fresh datapack.
 | Input strategy | cl100k_base tokens | Repeated questions | Duplicate dispatches | Checks passed |
 |---|---:|---:|---:|---:|
 | Full history | 1708 | 0 | 0 | 6/6 |
-| Cold start with follow-up | 218 | 3 | 1 | 3/6 |
+| Cold start with follow-up | 218 | 3 | 1 | 5/6 |
 | Meko handoff | 555 | 0 | 0 | 6/6 |
 
-Offline replay and live Meko returned the same measurements. The cold-start
-failures are expected results of this scenario. The counts describe the
+Offline replay and live Meko returned the same measurements. The original 3/6 cold-start score was invalid. The corrected matcher recognizes
+the user's instruction to block exports of other users' data. Only the combined
+decision rationale and claim check fails. The correction check now verifies the
+original ID and text after the update on both backends. The counts describe the
 scripted prompts, excluding CLI internals. They are not billing data or
 measurements of autonomous model behavior. Demo and replay use a simulated
 human reviewer on synthetic data. Production promotion still requires a human.

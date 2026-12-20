@@ -27,10 +27,7 @@ class LocalMekoResponses(FakeTransport):
                 {"id": mid, "memory": text}
                 for (dp, mid), text in self.active.items() if dp == args["datapack_id"]
             ]},
-            "memory_get_all": lambda args: {"promoted_memories": [
-                {"id": mid, "data": text}
-                for (dp, mid), text in self.promoted.items() if dp == args["datapack_id"]
-            ]},
+            "memory_get_all": self.inventory,
             "memory_add": self.add,
             "memory_promote": self.promote,
             "conversation_add_message": {"status": "accepted", "message_id": "turn-1"},
@@ -40,6 +37,13 @@ class LocalMekoResponses(FakeTransport):
     def __call__(self, name, args, client="handoff"):
         response = super().__call__(name, args, client)
         return {"jsonrpc": "2.0", "id": len(self.calls), **response}
+
+    def inventory(self, args):
+        source = self.promoted if args["promoted"] else self.active
+        key = "promoted_memories" if args["promoted"] else "memories"
+        rows = [{"id": mid, "data": text} for (dp, mid), text in source.items()
+                if dp == args["datapack_id"]]
+        return {key: rows[::-1][:20], "total": len(rows)}
 
     def add(self, args):
         mid = f"m{len(self.active) + len(self.promoted) + 1}"
@@ -59,7 +63,7 @@ class TestClaimGuard(unittest.TestCase):
         writer = session(transport)
         self.assertEqual(writer.write_handoff(sample_packet(), {"evidence.md": "example"}), "m1")
         self.assertEqual([name for name, _ in transport.calls], [
-            "memory_search", "memory_get_all", "artifact_put", "memory_add",
+            "memory_search", "memory_get_all", "memory_get_all", "artifact_put", "memory_add",
             "conversation_add_message",
         ])
         for _, args in transport.calls:
@@ -190,7 +194,7 @@ class TestClaimCorrections(unittest.TestCase):
             transport = FakeTransport({"memory_search": {"results": rows}})
             with self.assertRaises(InvalidCorrectionError):
                 session(transport).correct_handoff("m2", sample_packet(), "new claim")
-            self.assertEqual(len(transport.calls), 2)
+            self.assertEqual(len(transport.calls), 3)
         transport = FakeTransport()
         with self.assertRaises(InvalidCorrectionError):
             session(transport).correct_handoff("m2", sample_packet(), "  ")
@@ -231,5 +235,5 @@ class TestClaimToolErrors(unittest.TestCase):
         with self.assertRaisesRegex(MekoCallError, "missing handoff memory ID"):
             session(transport).write_handoff(sample_packet())
         self.assertEqual([name for name, _ in transport.calls], [
-            "memory_search", "memory_get_all", "memory_add",
+            "memory_search", "memory_get_all", "memory_get_all", "memory_add",
         ])

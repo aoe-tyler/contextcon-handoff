@@ -52,7 +52,7 @@ def main(argv=None):
             raise RuntimeError("Meko did not return a memory ID; publication is unconfirmed")
         print(json.dumps({"memory_id": memory_id, "task_id": packet.task_id}, ensure_ascii=False))
     else:
-        packet, _ = session.read_handoff(args.task_id)
+        packet, _, _ = session.read_task_handoff(args.task_id, args.task_id)
         if packet is None or packet.task_id != args.task_id:
             raise RuntimeError("no matching handoff returned; do not continue from an unrelated task")
         print(packet.to_memory_text())

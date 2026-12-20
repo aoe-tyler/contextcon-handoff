@@ -32,9 +32,12 @@ class Double(BaseHTTPRequestHandler):
         elif name == 'memory_search':
             result = {'results': [m for m in self.server.memories
                        if m['datapack_id'] == args['datapack_id'] and args['query'] in m['memory']]}
-        elif name == 'memory_get_all' and args.get('promoted') is True:
-            # This two-process fixture never promotes a packet.
-            result = {'promoted_memories': []}
+        elif name == 'memory_get_all':
+            key = 'promoted_memories' if args['promoted'] else 'memories'
+            rows = [] if args['promoted'] else [
+                {'id': m['id'], 'data': m['memory']} for m in self.server.memories
+                if args['datapack_id'] == m['datapack_id']]
+            result = {key: rows, 'total': len(rows)}
         elif name == 'context_search':
             result = {'results': {'memory': [m for m in self.server.memories
                        if m['datapack_id'] == args.get('datapack_id') and args['query'] in m['memory']]}}
@@ -67,7 +70,7 @@ def child(args):
             raise RuntimeError('missing memory ID')
         print('A published')
     else:
-        p, _ = s.read_handoff(args.task)
+        p, _, _ = s.read_task_handoff(args.task, args.task)
         if p is None or p.task_id != args.task:
             raise RuntimeError('matching packet not found')
         if len(p.next_steps) != 1 or len(p.decisions) != 1:

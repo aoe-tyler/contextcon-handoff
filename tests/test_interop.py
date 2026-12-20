@@ -36,8 +36,8 @@ class TestInterop(unittest.TestCase):
             def write_handoff(self, value):
                 self.__class__.sent = value
                 return "m1"
-            def read_handoff(self, query):
-                return self.__class__.sent, {"secret": "not printed"}
+            def read_task_handoff(self, query, task_id):
+                return self.__class__.sent, "", {"secret": "not printed"}
         with tempfile.TemporaryDirectory() as tmp, patch.object(interop, "MekoTransport"), patch.object(interop, "AgentSession", Session):
             path = Path(tmp) / "packet.txt"
             path.write_text(packet().to_memory_text(), encoding="utf-8")

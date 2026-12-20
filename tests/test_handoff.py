@@ -59,7 +59,10 @@ class FakeTransport:
 
     def __call__(self, name, args, client="handoff"):
         self.calls.append((name, dict(args)))
-        payload = self.results.get(name, {})
+        defaults = {"memory_search": {"results": []},
+                    "memory_get_all": {"promoted_memories" if args.get("promoted") else "memories": [],
+                                       "total": 0}}
+        payload = self.results.get(name, defaults.get(name, {}))
         if callable(payload):
             payload = payload(args)
         return {"result": {"content": [{"type": "text",

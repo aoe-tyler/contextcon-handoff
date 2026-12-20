@@ -2,9 +2,10 @@
 
 ## Status, 2026-12-20
 
-The bridge is implemented but **has not been tested against a real Meko server or real coding clients**. The offline two-process check below was run against an HTTP test double, not Meko. The machine was Windows 10; `meko` was not on PATH and `~/.local/bin/meko` was absent. `wsl.exe -l -q` returned installation help and exit code 1, not a usable distribution list. No system installation was attempted. The existing `python -B -m handoff.demo` failed with `FileNotFoundError` starting the Meko binary, before connecting. The official [local quick start](https://docs.mekodata.ai/quick-start/) lists Linux and macOS, not Windows. Context7 returned no matching Meko documentation; the linked official documentation was consulted instead.
-
-No Claude Code/Codex connection or two-independent-process real Meko handoff was verified. In particular, no execution result or cold-start retrieval through a real server was demonstrated. No credentials, client configurations, or server data were collected. The bridge tests are **not** evidence of interoperability. No server was started by this work.
+Windows ran the HTTP test double. The Linux verification used real Meko,
+two independent Python processes, and a separate real Claude Code / Codex
+MCP probe driven by scripts. See [verification](verification.md) for the
+observed results and limitations. No autonomous model inference was tested.
 
 ## Two-process executable check
 
@@ -23,9 +24,9 @@ For an **already running**, disposable local Meko instance in a supported isolat
 python3 -B -m handoff.interop_check --mode real --url http://127.0.0.1:7777/mcp --datapack "$DP_ID" --meko-bin "$MEKO_BIN" --meko-home "$MEKO_HOME"
 ```
 
-The real mode was not run here. It uses the inherited local token mechanism; never put a token in the command line or captured output. Use a disposable datapack because the check adds memories. The HTTP double does not check authentication or fully implement MCP; its only purpose is exercising process and HTTP boundaries.
+The real mode uses the inherited local token mechanism; never put a token in the command line or captured output. Use a disposable datapack because the check adds memories. The HTTP double does not check authentication or fully implement MCP; its only purpose is exercising process and HTTP boundaries.
 
-## Isolated client verification (not yet run)
+## Isolated client verification (manual procedure)
 
 On a Linux/macOS test environment with locally installed binaries and a private, newly created project-local directory, use an isolated shell. Before running either connect command, inspect the installed Meko version's `meko agent connect --help` and its source/configuration targets. Confirm both clients and the connector actually honor all paths below and cannot write elsewhere; if this cannot be established, stop. The names/availability of client config overrides can vary by version, and merely setting HOME is not proof of isolation. Do not copy credentials into this environment, sign in, call paid inference, or run commands against a non-isolated server.
 
@@ -59,7 +60,9 @@ python3 -B -m handoff.interop --meko-bin "$MEKO_BIN" --meko-home "$MEKO_HOME" --
 python3 -B -m handoff.interop --meko-bin "$MEKO_BIN" --meko-home "$MEKO_HOME" --datapack "$DP_ID" --agent agent-b receive interop-example
 ```
 
-These are commands for future verification, **not** observed results. The receiver rejects an unrelated first hit, but the underlying `read_handoff` selects the first parseable packet; it does not resolve competing task hits or correction chains. Manually inspect `supersedes` and retrieve/compare history before acting on corrections. The bridge does not itself execute the next step, promote memory, or enforce approval. Existing promotion is a protocol convention rather than a security boundary: anyone with direct Meko access may be able to bypass it. Human approval remains mandatory for the workflow.
+The bridge checks the exact task ID and validates the unique correction chain
+against both inventories. It rejects an ambiguous or incomplete history, and
+requires the current head to appear in the search results. The bridge does not itself execute the next step, promote memory, or enforce approval. Existing promotion is a protocol convention rather than a security boundary: anyone with direct Meko access may be able to bypass it. Human approval remains mandatory for the workflow.
 
 ## Remaining integration and QA procedure
 

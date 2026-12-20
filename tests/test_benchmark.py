@@ -235,11 +235,11 @@ class TestBenchmarkCausalityAndExecution(unittest.TestCase):
         self.assertEqual(handoff.checks_passed, handoff.checks_total)
         self.assertLess(cold.checks_passed, handoff.checks_passed)
 
-        # Verify cold-start specifically broke self_export_preserved via real unittest
+        # The follow-up protects self-export, but omits claim and rationale.
         cold_checks = {c.name: c.passed for c in cold.checks}
         self.assertTrue(cold_checks["cross_user_export_blocked"])
-        self.assertFalse(cold_checks["self_export_preserved"])
-        self.assertFalse(cold_checks["existing_tests_pass"])
+        self.assertTrue(cold_checks["self_export_preserved"])
+        self.assertTrue(cold_checks["existing_tests_pass"])
         self.assertFalse(cold_checks["decision_reason_and_claim_honored"])
 
         # All 4 Handoff protocol governance checks pass
@@ -278,7 +278,7 @@ class TestBenchmarkCausalityAndExecution(unittest.TestCase):
         self.assertGreater(res.repeated_questions, 0)
         self.assertLess(res.checks_passed, res.checks_total)
         checks_map = {c.name: c.passed for c in res.checks}
-        self.assertFalse(checks_map["self_export_preserved"])
+        self.assertTrue(checks_map["self_export_preserved"])
         self.assertFalse(checks_map["decision_reason_and_claim_honored"])
 
     def test_external_json_fixture_matches_default_scenario(self):

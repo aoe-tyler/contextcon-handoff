@@ -199,15 +199,57 @@ class AgentSession:
         return memory_id
 
     def _find_claims(self, task_id: str) -> Iterator[Claim]:
-        sources = (
-            ("memory_search", {"query": f"HANDOFF task={task_id}", "limit": 50}, "results"),
-            ("memory_get_all", {"promoted": True}, "promoted_memories"),
-        )
-        for tool, args, key in sources:
-            for row in _memory_rows(self._call(tool, args), key, tool):
+        # A ranked hit can prove a conflict. Absence needs complete inventories.
+        result = self._call("memory_search", {"query": f"HANDOFF task={task_id}", "limit": 50})
+        for row in _memory_rows(result, "results", "memory_search"):
+            claim = matching_claim(row, task_id, self.datapack_id)
+            if claim is not None:
+                yield claim
+        for promoted in (False, True):
+            for row in self.inventory(promoted=promoted):
                 claim = matching_claim(row, task_id, self.datapack_id)
                 if claim is not None:
                     yield claim
+
+    def inventory(self, *, promoted: bool) -> list[dict]:
+        """Local Meko exposes only the newest page. Never infer absence from it."""
+        key = "promoted_memories" if promoted else "memories"
+        result = self._call("memory_get_all", {"promoted": promoted})
+        rows = _memory_rows(result, key, "memory_get_all")
+        total = result.get("total")
+        if (type(total) is not int or total != len(rows)
+                or result.get("page", 1) != 1 or result.get("total_pages", 1) > 1):
+            raise MekoCallError(f"Incomplete {key} inventory; dispatch blocked")
+        ids = set()
+        for row in rows:
+            mid = row.get("id")
+            if (not isinstance(mid, str) or not mid or mid in ids
+                    or not isinstance(row.get("data"), str)
+                    or row.get("datapack_id", self.datapack_id) != self.datapack_id):
+                raise MekoCallError(f"Unverifiable {key} inventory; dispatch blocked")
+            ids.add(mid)
+        return rows
+
+    def read_task_handoff(self, query: str, task_id: str) -> tuple[HandoffPacket, str, dict]:
+        """Return the exact task's unique chain head and the text used to parse it."""
+        search = self._call("context_search", {"query": query})
+        candidates = {}
+        for hit in _iter_hits(search):
+            claim = matching_claim(hit, task_id, self.datapack_id)
+            if claim and claim.packet and claim.memory_id:
+                candidates[claim.memory_id] = (claim.packet, hit.get("memory") or
+                                               hit.get("data") or hit.get("text"))
+        claims = [c for promoted in (False, True) for row in self.inventory(promoted=promoted)
+                  if (c := matching_claim(row, task_id, self.datapack_id)) and c.packet]
+        heads = {c.memory_id for c in claims} - {c.packet.supersedes for c in claims}
+        if len(heads) != 1:
+            raise MekoCallError("Missing or ambiguous task history")
+        head = heads.pop()
+        validate_correction_target(head, claims)
+        selected = candidates.get(head)
+        if not selected or not any(c.memory_id == head and c.packet == selected[0] for c in claims):
+            raise MekoCallError("Current task packet missing from search")
+        return selected[0], selected[1], search
 
     def _reject_duplicate(self, packet: HandoffPacket, claim: Claim) -> None:
         try:
@@ -282,9 +324,6 @@ class AgentSession:
 
 
 def _memory_rows(payload, key: str, tool: str) -> list[dict]:
-    # The original in-memory FakeTransport returns {} for unconfigured tools.
-    if payload == {}:
-        return []
     rows = payload.get(key) if isinstance(payload, dict) else None
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise MekoCallError(f"{tool}: invalid memory list")

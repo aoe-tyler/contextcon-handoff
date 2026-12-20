@@ -36,12 +36,15 @@ the datapack's newest promoted memories. [Local Meko v1.20261215.0 MCP source](h
 
 ## Search and concurrency
 
-The guard asks `memory_search` for up to 50 ranked active results. When the
-active results cannot settle the check, it also reads up to 20 promoted
-memories through `memory_get_all`. An exact
-ID match is required after retrieval. Ranking, indexing lag, and older promoted
-pages can hide existing records. If the visible history contains an unresolved
-link or multiple chains, a correction fails before writing. [Local Meko search and list implementation](https://raw.githubusercontent.com/yugabyte/meko/meko-v1.20261215.0/src/meko/internal/mcp/memories.go)
+A positive `memory_search` match can reject a duplicate early. A ranked miss
+never authorizes a write. The guard uses `memory_get_all` twice, once for active
+and once for promoted memories. It checks all records against the exact task
+ID. Meko 1.20261215.0 returns at most 20 entries per list and exposes no
+page selector. When the reported total exceeds the returned count or an
+inventory is malformed, the guard raises `MekoCallError` before uploading
+evidence or publishing a packet. This means a busy datapack can block new
+writes even for unrelated tasks. Use a small dedicated datapack per workflow.
+Corrections require a complete, unambiguous chain.
 
 The check and write are separate calls. Concurrent writers can both pass the
 check, so callers needing strict uniqueness must serialize dispatch for each

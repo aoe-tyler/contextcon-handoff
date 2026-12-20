@@ -4,9 +4,11 @@ Reproducible comparison of three agent-handover modes on the **same task** (`exp
 
 1. **`no_meko_full_history`** — No Meko; Agent B ingests the entire raw Phase-A conversation transcript (code reads, test output, settled Q&A, audit trace).
 2. **`no_meko_cold_start`** — No Meko; Agent B cold-starts with only the task continuation prompt, re-asks settled questions, duplicates dispatch, and receives a terse user follow-up.
-3. **`meko_handoff`** — Meko Handoff via the existing `handoff.meko.AgentSession` interface; Agent A writes a validated `HandoffPacket` + evidence artifact, and Agent B cold-starts via `AgentSession.read_handoff(...)` using only the structured packet.
+3. **`meko_handoff`** — Meko Handoff via the existing `handoff.meko.AgentSession` interface; Agent A writes a validated `HandoffPacket` + evidence artifact, and Agent B cold-starts via `AgentSession.read_task_handoff(...)` using only the structured packet.
 
 ---
+
+The default follow-up limits the denial to other users’ exports. It preserves self-export and passes the existing tests. Only the combined claim and decision-rationale check fails. The intent matcher recognizes this wording and the explicit owner-scope instruction. It is a scenario-specific rule, not a general language evaluator.
 
 ## Simulation Boundary (Read First)
 
@@ -93,7 +95,7 @@ You can also pass `--meko-home`, `--meko-url`, `--meko-bin`, or `MEKO_TOKEN` exp
 ### 5. Run unit & integration tests
 
 ```bash
-# With local tiktoken available (runs all 23 tests including real tiktoken CLI tests):
+# With local tiktoken available (runs all tests including real tiktoken CLI tests):
 PYTHONPATH=.bench_deps python -B -m unittest discover -s tests -v
 
 # Clean stdlib-only environment (skips only the 2 optional tiktoken tests):
@@ -117,6 +119,7 @@ For `meko_handoff`, four Handoff protocol governance checks are also executed vi
 - `schema_round_trip` — `read_handoff` parses a valid `HandoffPacket` preserving `task_id`, `claimed_by`, `next_steps`, and `forbidden`.
 - `reason_crossed_via_packet` — Agent B receives `decisions[].reason` via the packet while Agent A's conversation `reasoning` does not leak across agents.
 - `human_approved_promote` — `request_promote` queues `PROMOTE-PENDING` without appearing in `knowledgebase_search`; only after `human.approve_promote` does it become searchable.
+- The benchmark waits for the workspace checks and the first three protocol checks before publishing a correction. Both transports read back the promoted record by its original ID and compare the entire original text, then verify the new active record and its supersedes link. A missing or failed required check causes a nonzero CLI exit.
 - `correction_keeps_history` — `correct_handoff` writes a new memory linked via `supersedes` while preserving the original memory (no `memory_delete_by_id` or `memory_update`).
 
 ---
@@ -130,7 +133,7 @@ Captured on task `export-guard-fix` using `tiktoken 0.14.0` (`cl100k_base` and `
 | Mode | Input Tokens | vs Full History | Turns | Repeated Qs | Dup Dispatches | Completion Quality |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | No-Meko Full History (`no_meko_full_history`) | 1708 | +0.0% | 1 | 0 | 0 | 6/6 (100.0%) |
-| No-Meko Cold-Start Re-ask (`no_meko_cold_start`) | 218 | -87.2% | 2 | 3 | 1 | 3/6 (50.0%) |
+| No-Meko Cold-Start Re-ask (`no_meko_cold_start`) | 218 | -87.2% | 2 | 3 | 1 | 5/6 (83.3%) |
 | Meko Handoff (AgentSession) (`meko_handoff`) | 555 | -67.5% | 1 | 0 | 0 | 6/6 (100.0%) |
 
 ### `tiktoken:o200k_base`
@@ -138,7 +141,7 @@ Captured on task `export-guard-fix` using `tiktoken 0.14.0` (`cl100k_base` and `
 | Mode | Input Tokens | vs Full History | Turns | Repeated Qs | Dup Dispatches | Completion Quality |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | No-Meko Full History (`no_meko_full_history`) | 1721 | +0.0% | 1 | 0 | 0 | 6/6 (100.0%) |
-| No-Meko Cold-Start Re-ask (`no_meko_cold_start`) | 225 | -86.9% | 2 | 3 | 1 | 3/6 (50.0%) |
+| No-Meko Cold-Start Re-ask (`no_meko_cold_start`) | 225 | -86.9% | 2 | 3 | 1 | 5/6 (83.3%) |
 | Meko Handoff (AgentSession) (`meko_handoff`) | 561 | -67.4% | 1 | 0 | 0 | 6/6 (100.0%) |
 
 *(Reminder: scripted replay harness — real token counts and real executable workspace tests, deterministic scripted agent decisions.)*

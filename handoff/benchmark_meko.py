@@ -258,13 +258,12 @@ class OfflineMekoTransport:
         return {"results": self._rank_memories(dp_id, query, promoted_only=False)}
 
     def _tool_memory_get_all(self, args: dict[str, Any]) -> dict[str, Any]:
-        if args.get("promoted") is not True:
-            raise ValueError("Offline replay only lists promoted memories")
-        return {"promoted_memories": [
-            {"id": rec.memory_id, "data": rec.text}
-            for rec in self._memories
-            if rec.promoted and rec.datapack_id == args["datapack_id"]
-        ]}
+        promoted = args["promoted"]
+        rows = [{"id": rec.memory_id, "data": rec.text}
+                for rec in self._memories
+                if rec.promoted == promoted and rec.datapack_id == args["datapack_id"]]
+        key = "promoted_memories" if promoted else "memories"
+        return {key: rows[::-1][:20], "total": len(rows)}
 
     def _tool_memory_promote(self, args: dict[str, Any]) -> dict[str, Any]:
         ids = set(args.get("memory_ids") or [])

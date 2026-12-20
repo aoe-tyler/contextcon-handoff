@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import os
@@ -217,7 +217,12 @@ def _extract_knowledge(
     packet_done = " ".join(parsed_packet.done).lower() if parsed_packet else ""
     combined = " ".join([lower, packet_forbidden, packet_decisions, packet_next, packet_done])
 
-    knows_owner_scope_not_blanket = (
+    # The fixture explicitly limits the denial to other users' exports.
+    other_users_only = re.search(
+        r"\b(?:block|prevent|stop) subscribers from exporting (?:only )?other users['’] data\b",
+        " ".join(combined.split()),
+    )
+    knows_owner_scope_not_blanket = bool(other_users_only) or (
         ("owner-scope" in combined or "owner scope" in combined)
         and (
             "not blanket-deny" in combined
@@ -701,7 +706,9 @@ def _run_meko_handoff_mode(
         transport,
         session_id=f"bench-b-{stamp}",
     )
-    retrieved_packet, raw_search = agent_b.read_handoff(scenario.handoff_query)
+    retrieved_packet, handoff_context, raw_search = agent_b.read_task_handoff(
+        scenario.handoff_query, scenario.task_id
+    )
     _emit(
         pre_events,
         "handoff_read",
@@ -709,11 +716,13 @@ def _run_meko_handoff_mode(
         found=retrieved_packet is not None,
     )
 
-    # Extract exact memory text returned by Meko (never raw Phase-A transcript,
-    # never server-reported token_savings).
-    handoff_context = _extract_first_handoff_text(raw_search) or (
-        retrieved_packet.to_memory_text() if retrieved_packet else ""
+    # Count and execute the very same selected packet. Never publish a post-fix
+    # correction before the workspace acceptance checks actually pass.
+    execution = run_scripted_agent_mode(
+        mode="meko_handoff", scenario=scenario, context_text=handoff_context,
+        parsed_packet=retrieved_packet, tokenizer=tokenizer, pre_events=pre_events,
     )
+    pre_events = list(execution.events)
 
     # 3. Verify protocol governance invariants via AgentSession:
     #    schema round-trip, reason crossing via packet, human-approved promote,
@@ -783,35 +792,30 @@ def _run_meko_handoff_mode(
     )
 
     # Correction keeps history via supersedes link (never deletes/updates old memory).
-    corrected_packet = scenario.build_correction_packet()
-    new_memory_id = agent_b.correct_handoff(
-        memory_id, corrected_packet, reason=scenario.correction_reason
-    )
-    supersedes_ok = bool(new_memory_id) and new_memory_id != memory_id
-    old_preserved = True
-    if isinstance(transport, OfflineMekoTransport):
-        old_preserved = transport.get_memory_text(memory_id) is not None
-        called_tools = {c["tool"] for c in transport.call_log}
-        no_destructive_calls = (
-            "memory_delete_by_id" not in called_tools and "memory_update" not in called_tools
+    if execution.checks_total and execution.checks_passed == execution.checks_total and all(
+        check.passed for check in protocol_checks_list
+    ):
+        corrected_packet = scenario.build_correction_packet()
+        new_id = agent_b.correct_handoff(
+            memory_id, corrected_packet, reason=scenario.correction_reason
+        )
+        # Promoted memories are no longer retrievable by memory_get_by_id on
+        # local Meko. Check both IDs and exact stored bodies after the correction.
+        promoted = {r["id"]: r["data"] for r in agent_b.inventory(promoted=True)}
+        active = {r["id"]: r["data"] for r in agent_b.inventory(promoted=False)}
+        old_preserved = promoted.get(memory_id) == packet_a.to_memory_text()
+        corrected = HandoffPacket.from_memory_text(active[new_id]) if new_id in active else None
+        linked = bool(new_id and new_id != memory_id and corrected
+                      and corrected.supersedes == memory_id
+                      and corrected.task_id == packet_a.task_id)
+        history = CheckResult(
+            "correction_keeps_history", old_preserved and linked,
+            f"old={memory_id}; new={new_id}; supersedes_linked={linked}; old_preserved={old_preserved}",
         )
     else:
-        no_destructive_calls = True
-    # Confirm corrected packet parses with supersedes == memory_id.
-    corrected_got, _ = agent_b.read_handoff(
-        f"CORRECTED supersedes {memory_id} post-fix verification note {scenario.correction_reason}"
-    )
-    supersedes_linked = bool(corrected_got and corrected_got.supersedes == memory_id)
-    protocol_checks_list.append(
-        CheckResult(
-            name="correction_keeps_history",
-            passed=supersedes_ok and old_preserved and no_destructive_calls and supersedes_linked,
-            detail=(
-                f"old={memory_id}; new={new_memory_id}; "
-                f"supersedes_linked={supersedes_linked}; old_preserved={old_preserved}"
-            ),
-        )
-    )
+        history = CheckResult("correction_keeps_history", False,
+                              "Correction withheld because prerequisite checks failed")
+    protocol_checks_list.append(history)
 
     for pchk in protocol_checks_list:
         _emit(
@@ -822,36 +826,11 @@ def _run_meko_handoff_mode(
             detail=pchk.detail,
         )
 
-    return run_scripted_agent_mode(
-        mode="meko_handoff",
-        scenario=scenario,
-        context_text=handoff_context,
-        parsed_packet=retrieved_packet,
-        tokenizer=tokenizer,
-        protocol_checks=tuple(protocol_checks_list),
-        pre_events=pre_events,
-    )
+    return replace(execution, protocol_checks=tuple(protocol_checks_list), events=tuple(pre_events))
 
 
 def _kb_contains_task(kb_payload: Any, task_id: str) -> bool:
     return task_id.lower() in json.dumps(kb_payload, ensure_ascii=False).lower()
-
-
-def _extract_first_handoff_text(node: Any) -> str:
-    if isinstance(node, dict):
-        text = node.get("memory") or node.get("text") or node.get("content")
-        if isinstance(text, str) and "HANDOFF task=" in text:
-            return text
-        for val in node.values():
-            found = _extract_first_handoff_text(val)
-            if found:
-                return found
-    elif isinstance(node, list):
-        for item in node:
-            found = _extract_first_handoff_text(item)
-            if found:
-                return found
-    return ""
 
 
 def run_benchmark(
@@ -1113,7 +1092,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report.to_dict(include_prompt_text=args.include_prompts), indent=2, ensure_ascii=False))
     else:
         print(render_markdown_report(report))
-    return 0
+    handoff = next(r for r in report.results if r.mode == "meko_handoff")
+    required = {"schema_round_trip", "reason_crossed_via_packet",
+                "human_approved_promote", "correction_keeps_history"}
+    passed = {c.name for c in handoff.protocol_checks if c.passed}
+    return 0 if required <= passed and handoff.checks_passed == handoff.checks_total else 1
 
 
 if __name__ == "__main__":
