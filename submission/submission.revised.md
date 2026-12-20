@@ -29,7 +29,7 @@ A compact rendering of the export example after a correction, adapted from [the 
 | `done` and `blocked` | The first agent handed off as context ran low. A later inspection found an existing check that only separates organizations. |
 | `next_steps` | Tighten the check to cover ownership. Add a regression test for another user’s report. |
 | `forbidden` | Preserve self-export. Leave the admin path alone. Avoid assigning the task twice. |
-| `decisions` | Tighten the existing check. A second check would duplicate logging and could drift from the first. |
+| `decisions` | Tighten the existing check. Design rationale recorded in the packet (not observed from the synthetic fixture): a second check would duplicate logging and could drift from the first. |
 | `evidence` | `artifact:export-guard-evidence.md` |
 | `supersedes` and `correction_reason` | Link to the earlier memory. The first inspection missed the existing check. |
 
@@ -102,7 +102,7 @@ python3 -m handoff.benchmark --mode live
 bash scripts/client_probe/check.sh
 ```
 
-Look for `DEMO OK`, the table above and `CLIENT MCP OK`. The last command requires GNU `timeout` and both CLIs on `PATH`. It connects them in temporary client homes. We tested Claude Code 2.1.337 and Codex CLI 0.174.0. Stop the foreground server with Ctrl+C after testing. Keep the data directory and client configuration out of source control.
+Look for `DEMO OK`, the table above and `CLIENT MCP OK`. The last command requires Linux, Python 3.11+, GNU `timeout`, and both CLIs on `PATH`. It connects them in temporary client homes. We tested Claude Code 2.1.337 and Codex CLI 0.174.0. Stop the foreground server with Ctrl+C after testing. Keep the data directory and client configuration out of source control.
 
 ## Operating limits
 

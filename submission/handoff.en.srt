@@ -130,8 +130,8 @@ It should also check the owner.
 
 28
 00:02:56,000 --> 00:03:03,000
-Tighten the existing check.
-A second check would log twice.
+Packet rationale: tighten the check;
+a second check would log twice.
 
 29
 00:03:03,000 --> 00:03:10,000

@@ -49,7 +49,7 @@ Time runs continuously. A line break in the caption column is a hard subtitle br
 | 02:36–02:42 | Keep “Simulated reviewer” on screen. Highlight the approver argument. | Approval is a team rule.<br>The wrapper trusts the reviewer ID. |
 | 02:42–02:49 | Switch to “Correction • Python demo”. Show the first diagnosis and the corrected observation separately. | The first inspection missed a check. |
 | 02:49–02:56 | Show the tenant comparison in the fixture. Return to Alice and Bob in the same organization. | It checks the organization.<br>It should also check the owner. |
-| 02:56–03:03 | Zoom the correction’s reason. Draw a link from the new packet to the old ID. | Tighten the existing check.<br>A second check would log twice. |
+| 02:56–03:03 | Zoom the correction’s design rationale in the packet (not a fixture log). Draw a link from the new packet to the old ID. | Packet rationale: tighten the check;<br>a second check would log twice. |
 | 03:03–03:10 | Show correction_keeps_history in the live benchmark with old_preserved=True and supersedes_linked=True. | The old text still matches.<br>The new packet points back to it. |
 | 03:10–03:17 | New badge “One scripted export task • No model inference”. Run the live benchmark. | How much context did Agent B need? |
 | 03:17–03:24 | Show cl100k_base and the measured prompt totals. Add a small label “Excludes CLI internals”. | We counted Agent B’s prompt tokens<br>across every turn. |
