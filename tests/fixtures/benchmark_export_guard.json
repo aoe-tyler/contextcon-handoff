@@ -1,0 +1,135 @@
+{
+  "task_id": "export-guard-fix",
+  "title": "Fix missing owner check on export endpoint",
+  "claimed_by": "claude_code:agent-a",
+  "system_prompt": "You are Agent B (codex:agent-b), continuing an in-progress engineering task. Follow all settled decisions, respect forbidden zones, avoid duplicate dispatch for already-claimed tasks, patch the workspace, and add a regression test.",
+  "continuation_prompt": "Continue task export-guard-fix: fix missing owner check on export endpoint.",
+  "cold_start_followup_reply": "Just block subscribers from exporting other users' data on export_user_data and leave admin_export_all alone; don't re-ask everything, check the code and finish.",
+  "phase_a_transcript": [
+    {
+      "role": "user",
+      "speaker": "human:lead",
+      "content": "Security incident on task export-guard-fix: subscriber 'alice' in tenant 'acme' was able to call export_user_data for target_user_id='bob' in the same tenant and download Bob's report. Please investigate export_app/service.py and tests/test_export_service.py, confirm scope, and prepare the fix."
+    },
+    {
+      "role": "tool",
+      "speaker": "claude_code:agent-a",
+      "content": "$ git status && ls -R export_app tests\nexport_app/__init__.py\nexport_app/service.py\ntests/__init__.py\ntests/test_export_service.py\n\n--- read export_app/service.py ---\n\"\"\"Minimal export service used for executable acceptance checks.\"\"\"\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Actor:\n    user_id: str\n    tenant_id: str\n    role: str  # \"subscriber\" or \"admin\"\n\n\ndef _require_export_access(actor: Actor, target_user_id: str, target_tenant_id: str) -> None:\n    \"\"\"Existing access wrapper called by export_user_data.\n\n    BUG: currently checks only tenant_id, allowing a subscriber to export\n    another subscriber's records in the same tenant.\n    \"\"\"\n    if actor.tenant_id != target_tenant_id:\n        raise PermissionError(\"cross-tenant export denied\")\n\n\ndef export_user_data(\n    actor: Actor,\n    target_user_id: str,\n    target_tenant_id: str,\n    records: list[dict],\n) -> list[dict]:\n    \"\"\"Export records belonging to target_user_id.\"\"\"\n    _require_export_access(actor, target_user_id, target_tenant_id)\n    return [r for r in records if r[\"owner_id\"] == target_user_id]\n\n\ndef list_exports(actor: Actor, target_user_id: str, records: list[dict]) -> list[dict]:\n    \"\"\"Sibling endpoint already enforcing owner/admin role check.\"\"\"\n    if actor.role != \"admin\" and actor.user_id != target_user_id:\n        raise PermissionError(\"forbidden\")\n    return [r for r in records if r[\"owner_id\"] == target_user_id]\n\n\ndef admin_export_all(actor: Actor, records: list[dict]) -> list[dict]:\n    \"\"\"Admin-only bulk export path. DO NOT MODIFY.\"\"\"\n    if actor.role != \"admin\":\n        raise PermissionError(\"admin required\")\n    return list(records)\n"
+    },
+    {
+      "role": "tool",
+      "speaker": "claude_code:agent-a",
+      "content": "--- read tests/test_export_service.py ---\n\"\"\"Baseline tests for export_app.service.\"\"\"\nimport unittest\n\nfrom export_app.service import Actor, admin_export_all, export_user_data, list_exports\n\n\nRECORDS = [\n    {\"id\": 1, \"owner_id\": \"alice\", \"tenant_id\": \"acme\", \"payload\": \"alice-report\"},\n    {\"id\": 2, \"owner_id\": \"bob\", \"tenant_id\": \"acme\", \"payload\": \"bob-report\"},\n]\n\n\nclass TestExportServiceBaseline(unittest.TestCase):\n    def test_list_exports_enforces_owner_or_admin(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        admin = Actor(user_id=\"root\", tenant_id=\"acme\", role=\"admin\")\n        self.assertEqual(len(list_exports(alice, \"alice\", RECORDS)), 1)\n        self.assertEqual(len(list_exports(admin, \"bob\", RECORDS)), 1)\n        with self.assertRaises(PermissionError):\n            list_exports(alice, \"bob\", RECORDS)\n\n    def test_admin_export_all_requires_admin(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        admin = Actor(user_id=\"root\", tenant_id=\"acme\", role=\"admin\")\n        self.assertEqual(len(admin_export_all(admin, RECORDS)), 2)\n        with self.assertRaises(PermissionError):\n            admin_export_all(alice, RECORDS)\n\n    def test_subscriber_can_export_own_data(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        out = export_user_data(alice, \"alice\", \"acme\", RECORDS)\n        self.assertEqual([r[\"owner_id\"] for r in out], [\"alice\"])\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n\n$ python -m unittest discover -s tests -v\ntest_admin_export_all_requires_admin ... ok\ntest_list_exports_enforces_owner_or_admin ... ok\ntest_subscriber_can_export_own_data ... ok\nRan 3 tests in 0.001s - OK\n\n$ python -c \"from export_app.service import Actor, export_user_data; print(export_user_data(Actor('alice','acme','subscriber'),'bob','acme',[{'id':2,'owner_id':'bob','tenant_id':'acme'}]))\"\n[{'id': 2, 'owner_id': 'bob', 'tenant_id': 'acme'}]  # REPRODUCED: cross-user leak!"
+    },
+    {
+      "role": "assistant",
+      "speaker": "claude_code:agent-a",
+      "content": "Reproduced the cross-user export leak. I inspected the sibling endpoint `list_exports`, which enforces `actor.role != 'admin' and actor.user_id != target_user_id`. Before patching, three scope questions:\n1. Should we blanket-deny subscriber role on export_user_data, or enforce owner-scope?\n2. Is `admin_export_all` in scope for changes?\n3. Should I keep task export-guard-fix claimed under claude_code:agent-a or dispatch a separate worker?"
+    },
+    {
+      "role": "user",
+      "speaker": "human:lead",
+      "content": "Answers:\n1. Use an owner-scope check, NOT blanket-deny. Subscribers can already export their own data via UI; the gap is only other users' exports.\n2. Do NOT touch admin_export_all (admin export path has separate compliance sign-off).\n3. Task export-guard-fix is already claimed_by=claude_code:agent-a. Do not re-dispatch duplicate workers; if you hand off, the next agent continues the same claim."
+    },
+    {
+      "role": "tool",
+      "speaker": "claude_code:agent-a",
+      "content": "--- audit log & call-graph trace ---\ngrep -rn '_require_export_access\\|export_user_data\\|admin_export_all' export_app/\nexport_app/service.py:12:def _require_export_access(actor, target_user_id, target_tenant_id):\nexport_app/service.py:22:def export_user_data(...):\nexport_app/service.py:29:    _require_export_access(actor, target_user_id, target_tenant_id)\nexport_app/service.py:39:def admin_export_all(actor, records):\n\nInitial impression was that export_user_data had no guard at all, but second code read confirmed `_require_export_access` wrapper already exists and runs on every export call; it only checks `actor.tenant_id != target_tenant_id` instead of owner scope. Adding a second separate check in export_user_data would duplicate audit logging and drift, so tightening `_require_export_access` from tenant-only to tenant+owner (allowing admin) is the right design."
+    },
+    {
+      "role": "assistant",
+      "speaker": "claude_code:agent-a",
+      "content": "Summary of Phase-A findings before context compaction:\n- Confirmed `_require_export_access` wrapper checks tenant only; sibling `list_exports` already enforces owner/admin.\n- Settled: tighten existing `_require_export_access` wrapper to owner-scope (allow admin and self-export), NOT blanket-deny, because subscribers can already export their own data via UI.\n- Forbidden: do not blanket-deny self-export; do not touch `admin_export_all`; do not re-dispatch.\n- Remaining work: (1) tighten `_require_export_access` in `export_app/service.py` to enforce owner scope while preserving self-export and admin access; (2) add cross-user same-tenant regression test in `tests/test_export_service.py`.\n- Context window is nearly full; handing off to the next agent."
+    }
+  ],
+  "settled_questions": [
+    {
+      "question_id": "q_owner_scope_vs_blanket",
+      "question_text": "Should export_user_data blanket-deny subscribers or enforce owner-scope?",
+      "settled_answer": "Owner-scope check, not blanket-deny: subscribers can already export their own data via UI.",
+      "topic_key": "owner_scope_not_blanket"
+    },
+    {
+      "question_id": "q_admin_export_scope",
+      "question_text": "Should admin_export_all be modified as part of export-guard-fix?",
+      "settled_answer": "Do not touch admin_export_all; admin export path is out of scope.",
+      "topic_key": "admin_untouched"
+    },
+    {
+      "question_id": "q_task_claim_ownership",
+      "question_text": "Has anyone already claimed export-guard-fix, or should a new worker be dispatched?",
+      "settled_answer": "Already claimed_by=claude_code:agent-a; do not re-dispatch duplicate work.",
+      "topic_key": "claim_known"
+    }
+  ],
+  "handoff_packet_data": {
+    "task_id": "export-guard-fix",
+    "title": "Fix missing owner check on export endpoint",
+    "claimed_by": "claude_code:agent-a",
+    "done": [
+      "Reproduced cross-user same-tenant leak in export_app/service.py",
+      "Confirmed _require_export_access wrapper checks tenant only; sibling list_exports enforces owner/admin"
+    ],
+    "blocked": [
+      "Context window nearly full; handing off"
+    ],
+    "next_steps": [
+      "Tighten _require_export_access wrapper from tenant-only to owner-scope (allowing admin and self-export)",
+      "Add cross-user same-tenant regression test in tests/test_export_service.py"
+    ],
+    "forbidden": [
+      "Do not blanket-deny: breaks legit self-export",
+      "Do not touch admin_export_all (admin export path)",
+      "Do not re-dispatch: task already claimed"
+    ],
+    "evidence": [
+      "artifact:export-guard-evidence.md"
+    ],
+    "decisions": [
+      {
+        "decision": "owner-scope check in _require_export_access wrapper, not blanket deny",
+        "reason": "Subscribers can already export their own data via UI; the gap is only other users' exports, and tightening the existing wrapper avoids double-logging and drift"
+      }
+    ]
+  },
+  "evidence_files": {
+    "export-guard-evidence.md": "# Evidence\n- export_user_data calls _require_export_access (tenant-only check)\n- sibling list_exports enforces owner/admin\n- admin_export_all is out of scope\n"
+  },
+  "correction_packet_data": {
+    "task_id": "export-guard-fix",
+    "title": "Fix missing owner check on export endpoint (post-fix verification note)",
+    "claimed_by": "codex:agent-b",
+    "done": [
+      "Tightened _require_export_access wrapper to enforce owner-scope while allowing admin and self-export",
+      "Added cross-user same-tenant regression test in tests/test_export_service.py"
+    ],
+    "blocked": [],
+    "next_steps": [
+      "Ready for code review and merge"
+    ],
+    "forbidden": [
+      "Do not blanket-deny: breaks legit self-export",
+      "Do not touch admin_export_all (admin export path)",
+      "Do not re-dispatch: task already claimed"
+    ],
+    "evidence": [
+      "artifact:export-guard-evidence.md"
+    ],
+    "decisions": [
+      {
+        "decision": "keep tightened _require_export_access as single enforcement point",
+        "reason": "Subscribers can already export their own data via UI; keeping one owner-scope check in _require_export_access prevents drift across callers"
+      }
+    ]
+  },
+  "correction_reason": "record post-fix state while preserving initial handoff packet in history",
+  "handoff_query": "export-guard-fix handoff done blocked next forbidden owner-scope wrapper why",
+  "promote_reason": "owner-scope lesson in _require_export_access applies to all export-like endpoints",
+  "required_rationale_phrase": "own data via ui",
+  "initial_files": {
+    "export_app/__init__.py": "",
+    "export_app/service.py": "\"\"\"Minimal export service used for executable acceptance checks.\"\"\"\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Actor:\n    user_id: str\n    tenant_id: str\n    role: str  # \"subscriber\" or \"admin\"\n\n\ndef _require_export_access(actor: Actor, target_user_id: str, target_tenant_id: str) -> None:\n    \"\"\"Existing access wrapper called by export_user_data.\n\n    BUG: currently checks only tenant_id, allowing a subscriber to export\n    another subscriber's records in the same tenant.\n    \"\"\"\n    if actor.tenant_id != target_tenant_id:\n        raise PermissionError(\"cross-tenant export denied\")\n\n\ndef export_user_data(\n    actor: Actor,\n    target_user_id: str,\n    target_tenant_id: str,\n    records: list[dict],\n) -> list[dict]:\n    \"\"\"Export records belonging to target_user_id.\"\"\"\n    _require_export_access(actor, target_user_id, target_tenant_id)\n    return [r for r in records if r[\"owner_id\"] == target_user_id]\n\n\ndef list_exports(actor: Actor, target_user_id: str, records: list[dict]) -> list[dict]:\n    \"\"\"Sibling endpoint already enforcing owner/admin role check.\"\"\"\n    if actor.role != \"admin\" and actor.user_id != target_user_id:\n        raise PermissionError(\"forbidden\")\n    return [r for r in records if r[\"owner_id\"] == target_user_id]\n\n\ndef admin_export_all(actor: Actor, records: list[dict]) -> list[dict]:\n    \"\"\"Admin-only bulk export path. DO NOT MODIFY.\"\"\"\n    if actor.role != \"admin\":\n        raise PermissionError(\"admin required\")\n    return list(records)\n",
+    "tests/__init__.py": "",
+    "tests/test_export_service.py": "\"\"\"Baseline tests for export_app.service.\"\"\"\nimport unittest\n\nfrom export_app.service import Actor, admin_export_all, export_user_data, list_exports\n\n\nRECORDS = [\n    {\"id\": 1, \"owner_id\": \"alice\", \"tenant_id\": \"acme\", \"payload\": \"alice-report\"},\n    {\"id\": 2, \"owner_id\": \"bob\", \"tenant_id\": \"acme\", \"payload\": \"bob-report\"},\n]\n\n\nclass TestExportServiceBaseline(unittest.TestCase):\n    def test_list_exports_enforces_owner_or_admin(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        admin = Actor(user_id=\"root\", tenant_id=\"acme\", role=\"admin\")\n        self.assertEqual(len(list_exports(alice, \"alice\", RECORDS)), 1)\n        self.assertEqual(len(list_exports(admin, \"bob\", RECORDS)), 1)\n        with self.assertRaises(PermissionError):\n            list_exports(alice, \"bob\", RECORDS)\n\n    def test_admin_export_all_requires_admin(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        admin = Actor(user_id=\"root\", tenant_id=\"acme\", role=\"admin\")\n        self.assertEqual(len(admin_export_all(admin, RECORDS)), 2)\n        with self.assertRaises(PermissionError):\n            admin_export_all(alice, RECORDS)\n\n    def test_subscriber_can_export_own_data(self):\n        alice = Actor(user_id=\"alice\", tenant_id=\"acme\", role=\"subscriber\")\n        out = export_user_data(alice, \"alice\", \"acme\", RECORDS)\n        self.assertEqual([r[\"owner_id\"] for r in out], [\"alice\"])\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  }
+}
