@@ -34,7 +34,7 @@ python3 -m handoff.demo
 python3 -m unittest discover -s tests -v
 ```
 
-No third-party Python dependencies; standard library only.
+The core demo uses only the Python standard library.
 
 ## How it maps to Meko
 
@@ -51,10 +51,10 @@ promote pending-review queue, supersedes correction chains, and decision
 reasons carried inside the packet (conversation reasoning does not cross
 agents).
 
-## Status
+## Verification
 
-Day-1 core loop verified against local Meko `1.20261215.0` on 2026-12-20:
-write → cold-start read → pending → approve → shared search → supersedes
-correction, all assertions passing. Next: two real clients (Claude Code +
-Codex) via `meko agent connect`, and a measured baseline-vs-Handoff token
-comparison.
+See [measured results and reproduction](docs/verification.md) for the real
+Claude Code and Codex MCP client test with scripted tool selection, the
+[benchmark](docs/benchmark.md) and the [claim guard limits](docs/claims.md).
+The benchmark requires an optional tokenizer. The protocol itself uses the
+standard library. For the Python two-process fallback see [interop](docs/interop.md).

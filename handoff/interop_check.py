@@ -28,7 +28,13 @@ class Double(BaseHTTPRequestHandler):
             result = {'conversation_id': str(uuid.uuid4())}
         elif name == 'memory_add':
             result = {'memory_id': str(uuid.uuid4())}
-            self.server.memories.append({'memory': args['text'], 'datapack_id': args.get('datapack_id')})
+            self.server.memories.append({'id': result['memory_id'], 'memory': args['text'], 'datapack_id': args.get('datapack_id')})
+        elif name == 'memory_search':
+            result = {'results': [m for m in self.server.memories
+                       if m['datapack_id'] == args['datapack_id'] and args['query'] in m['memory']]}
+        elif name == 'memory_get_all' and args.get('promoted') is True:
+            # This two-process fixture never promotes a packet.
+            result = {'promoted_memories': []}
         elif name == 'context_search':
             result = {'results': {'memory': [m for m in self.server.memories
                        if m['datapack_id'] == args.get('datapack_id') and args['query'] in m['memory']]}}
